@@ -16,6 +16,15 @@
     var WHATSAPP_NUMBER = '34XXXXXXXXX'; // Format: country code + number, no spaces/dashes
 
     /**
+     * Send event to GA4 (safe wrapper).
+     */
+    function trackEvent(eventName, params) {
+        if (typeof gtag === 'function') {
+            gtag('event', eventName, params || {});
+        }
+    }
+
+    /**
      * Build a WhatsApp wa.me URL with a pre-filled message.
      */
     function buildWhatsAppURL(matricula, codigoPostal) {
@@ -47,15 +56,11 @@
             return;
         }
 
-        // Track form submission if GA4 is available
-        if (typeof gtag === 'function') {
-            gtag('event', 'generate_lead', {
-                event_category: 'form',
-                event_label: 'whatsapp_consulta',
-                matricula_length: matricula.length,
-                codigo_postal: codigoPostal
-            });
-        }
+        // Track form submission in GA4
+        trackEvent('generate_lead', {
+            form_location: form.id === 'heroForm' ? 'hero' : 'final_cta',
+            codigo_postal: codigoPostal
+        });
 
         var url = buildWhatsAppURL(matricula, codigoPostal);
         window.open(url, '_blank');
@@ -110,6 +115,89 @@
     }
 
     /**
+     * Track clicks on WhatsApp float & footer buttons.
+     */
+    function setupWhatsAppTracking() {
+        var floatBtn = document.getElementById('whatsappFloat');
+        if (floatBtn) {
+            floatBtn.addEventListener('click', function () {
+                trackEvent('whatsapp_click', { location: 'floating_button' });
+            });
+        }
+        var footerBtn = document.getElementById('footerWhatsApp');
+        if (footerBtn) {
+            footerBtn.addEventListener('click', function () {
+                trackEvent('whatsapp_click', { location: 'footer' });
+            });
+        }
+    }
+
+    /**
+     * Track FAQ accordion opens.
+     */
+    function setupFAQTracking() {
+        var items = document.querySelectorAll('.faq-item');
+        for (var i = 0; i < items.length; i++) {
+            items[i].addEventListener('toggle', function () {
+                if (this.open) {
+                    var question = this.querySelector('summary');
+                    trackEvent('faq_open', {
+                        question: question ? question.textContent.trim().slice(0, 100) : ''
+                    });
+                }
+            });
+        }
+    }
+
+    /**
+     * Track which sections users see (scroll into view).
+     */
+    function setupSectionTracking() {
+        if (!('IntersectionObserver' in window)) return;
+
+        var sections = document.querySelectorAll('section[id]');
+        var seen = {};
+
+        var observer = new IntersectionObserver(function (entries) {
+            for (var i = 0; i < entries.length; i++) {
+                var entry = entries[i];
+                var id = entry.target.id;
+                if (entry.isIntersecting && !seen[id]) {
+                    seen[id] = true;
+                    trackEvent('section_view', { section: id });
+                }
+            }
+        }, { threshold: 0.3 });
+
+        for (var i = 0; i < sections.length; i++) {
+            observer.observe(sections[i]);
+        }
+    }
+
+    /**
+     * Track scroll depth milestones (25%, 50%, 75%, 100%).
+     */
+    function setupScrollDepthTracking() {
+        var milestones = { 25: false, 50: false, 75: false, 100: false };
+
+        window.addEventListener('scroll', function () {
+            var scrollTop = window.pageYOffset || document.documentElement.scrollTop;
+            var docHeight = document.documentElement.scrollHeight - document.documentElement.clientHeight;
+            if (docHeight <= 0) return;
+            var percent = Math.round((scrollTop / docHeight) * 100);
+
+            var thresholds = [25, 50, 75, 100];
+            for (var i = 0; i < thresholds.length; i++) {
+                var t = thresholds[i];
+                if (percent >= t && !milestones[t]) {
+                    milestones[t] = true;
+                    trackEvent('scroll_depth', { depth: t + '%' });
+                }
+            }
+        });
+    }
+
+    /**
      * Initialize.
      */
     function init() {
@@ -125,6 +213,12 @@
         // Field enhancements
         setupMatriculaFields();
         setupCodigoPostalFields();
+
+        // Analytics
+        setupWhatsAppTracking();
+        setupFAQTracking();
+        setupSectionTracking();
+        setupScrollDepthTracking();
     }
 
     // Run on DOM ready
